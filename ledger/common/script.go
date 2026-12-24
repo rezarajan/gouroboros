@@ -1167,6 +1167,14 @@ func parseNativeScriptReference(
 		)
 	}
 	pos := int(headerLength)
+	// The constructor is a word in the reference ledger. An integer
+	// destination also reads a simple value, and an integer inside a tag, as
+	// that integer, so both are refused here.
+	if !isCborUnsignedInteger(data[pos:]) {
+		return ret, 0, errors.New(
+			"native script type must be an unsigned integer",
+		)
+	}
 	var id uint
 	idLength, err := cbor.Decode(data[pos:], &id)
 	if err != nil {
@@ -1180,10 +1188,18 @@ func parseNativeScriptReference(
 		switch id {
 		case 0:
 			item = &NativeScriptPubkey{}
-		case 4:
-			item = &NativeScriptInvalidBefore{}
-		case 5:
-			item = &NativeScriptInvalidHereafter{}
+		case 4, 5:
+			// The slot of a time lock is a word as well.
+			if !isCborUnsignedInteger(data[pos+idLength:]) {
+				return ret, 0, errors.New(
+					"native script slot must be an unsigned integer",
+				)
+			}
+			if id == 4 {
+				item = &NativeScriptInvalidBefore{}
+			} else {
+				item = &NativeScriptInvalidHereafter{}
+			}
 		default:
 			item = &NativeScriptRequireGuard{}
 		}
@@ -1248,6 +1264,12 @@ func parseNativeScriptReference(
 		ret.item = &nativeScriptListReference{Type: id, Scripts: children}
 	}
 	return ret, pos, nil
+}
+
+// isCborUnsignedInteger reports whether data starts with a CBOR unsigned
+// integer (major type 0), and not with a simple value or a tag.
+func isCborUnsignedInteger(data []byte) bool {
+	return len(data) > 0 && data[0]>>5 == 0
 }
 
 // parseNativeScriptChildren decodes a definite or indefinite list of native
